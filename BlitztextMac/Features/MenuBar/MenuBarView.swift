@@ -43,24 +43,15 @@ struct MenuBarView: View {
                     Button {
                         appState.page = .settings
                     } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "gear")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.tertiary)
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(Color.primary.opacity(0.00001)) // hit target
-                                )
-                                .contentShape(Rectangle())
-
-                            if !appState.accessibilityPermissionGranted {
-                                Circle()
-                                    .fill(Color.orange)
-                                    .frame(width: 6, height: 6)
-                                    .offset(x: -4, y: 4)
-                            }
-                        }
+                        Image(systemName: "gear")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color.primary.opacity(0.00001)) // hit target
+                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(SubtleButtonStyle())
                 }
@@ -80,23 +71,10 @@ struct MenuBarView: View {
                 Color(nsColor: .controlBackgroundColor).opacity(0.5)
             )
 
-            if BlitztextInstallLocationService.shouldOfferMoveToApplications {
-                installHintBanner
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 6)
-            }
-
             transcriptionModePanel
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
-                .padding(.bottom, appState.accessibilityPermissionGranted ? 6 : 4)
-
-            if !appState.accessibilityPermissionGranted {
-                accessibilityHintBanner
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-            }
+                .padding(.bottom, 6)
 
             // Workflow list
             VStack(spacing: 0) {
@@ -226,43 +204,6 @@ struct MenuBarView: View {
         return "Blitztext nutzt gerade die OpenAI-Transkription."
     }
 
-    private var accessibilityHintBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "hand.raised.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.orange)
-                .frame(width: 18, height: 18)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Einfügen braucht Bedienungshilfen.")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Text("Nach Updates kann macOS die Freigabe neu verlangen.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Öffnen") {
-                appState.requestAccessibilityPermission()
-            }
-            .font(.system(size: 10.5, weight: .medium))
-            .buttonStyle(SubtleButtonStyle())
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.orange.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.orange.opacity(0.12), lineWidth: 0.5)
-        )
-    }
-
     private var configuredHeader: some View {
         HStack(spacing: 6) {
             Circle()
@@ -274,42 +215,7 @@ struct MenuBarView: View {
         }
     }
 
-    private var installHintBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "externaldrive.badge.plus")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.orange)
-                .frame(width: 18, height: 18)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Für sauberen Anmeldestart nach /Applications verschieben.")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Text("Sonst entstehen leichter doppelte Login-Items oder uneinheitliche Updates.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Prüfen") {
-                appState.page = .settings
-            }
-            .font(.system(size: 10.5, weight: .medium))
-            .buttonStyle(SubtleButtonStyle())
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.orange.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.orange.opacity(0.12), lineWidth: 0.5)
-        )
-    }
+    // MARK: - Onboarding Page
 
     private var onboardingPage: some View {
         VStack(spacing: 0) {
@@ -348,10 +254,10 @@ struct MenuBarView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Einmal einrichten, dann direkt loslegen.")
+                        Text("Einmal einrichten, dann diktieren.")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.primary)
-                        Text("Eigenen OpenAI API Key eintragen. Danach sprechen und einfügen.")
+                        Text("Sprechen, Text erscheint im Fenster, kopieren und überall einfügen.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -359,13 +265,9 @@ struct MenuBarView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    if BlitztextInstallLocationService.shouldOfferMoveToApplications {
-                        onboardingInstallCard
-                    }
-
-                    onboardingStep(number: "1", title: "OpenAI Key speichern", detail: "Öffne die Einstellungen und trage deinen eigenen OpenAI API Key ein.")
-                    onboardingStep(number: "2", title: "Berechtigungen erlauben", detail: "Mikrofon und Bedienungshilfen für das Einfügen freigeben.")
-                    onboardingStep(number: "3", title: "Workflow wählen", detail: "Blitztext oder einen der Verbesserer-Workflows direkt aus der Menüleiste starten.")
+                    onboardingStep(number: "1", title: "Zugang einrichten", detail: "OpenAI API Key eintragen oder ein lokales WhisperKit-Modell installieren.")
+                    onboardingStep(number: "2", title: "Mikrofon erlauben", detail: "Beim ersten Diktat fragt macOS nach Mikrofon-Zugriff.")
+                    onboardingStep(number: "3", title: "Diktat starten", detail: "Über die Menüleiste starten. Der Text wird automatisch kopiert und im Fenster angezeigt.")
                 }
 
                 HStack(spacing: 8) {
@@ -472,35 +374,6 @@ struct MenuBarView: View {
         }
     }
 
-    private var onboardingInstallCard: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.down.app")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.orange)
-                .frame(width: 18, height: 18)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Lege Blitztext zuerst nach /Applications.")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Text("Das hält Anmeldestart, spätere Updates und das Entfernen sauber auf einer einzigen App-Kopie.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(Color.orange.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.orange.opacity(0.12), lineWidth: 0.5)
-        )
-    }
-
     // MARK: - Settings Page
 
     private var settingsPage: some View {
@@ -526,7 +399,7 @@ struct MenuBarView: View {
                     .font(.system(size: 12, weight: .semibold))
 
                 Spacer()
-                settingsQuickAction
+                Color.clear.frame(width: 58, height: 18)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -538,26 +411,6 @@ struct MenuBarView: View {
             Spacer(minLength: 0)
 
             appFooter
-        }
-    }
-
-    @ViewBuilder
-    private var settingsQuickAction: some View {
-        if !appState.accessibilityPermissionGranted {
-            Button {
-                appState.requestAccessibilityPermission()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "hand.raised")
-                        .font(.system(size: 10, weight: .semibold))
-                    Text("Rechte")
-                        .font(.system(size: 12))
-                }
-                .foregroundStyle(.orange)
-            }
-            .buttonStyle(SubtleButtonStyle())
-        } else {
-            Color.clear.frame(width: 58, height: 18)
         }
     }
 
@@ -586,7 +439,7 @@ struct MenuBarView: View {
                     HStack(spacing: 5) {
                         Image(systemName: workflow.type.icon)
                             .font(.system(size: 11))
-                            .foregroundStyle(workflowIconColor(workflow.type))
+                            .foregroundStyle(.blue)
                         Text(appState.displayName(for: workflow.type))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.primary)
@@ -599,21 +452,13 @@ struct MenuBarView: View {
 
                 // Content
                 switch workflow.type {
-                case .transcription, .localTranscription:
+                case .transcription:
                     if let w = workflow as? TranscriptionWorkflow {
                         TranscriptionActiveView(workflow: w)
                     }
-                case .textImprover:
-                    if let w = workflow as? TextImprovementWorkflow {
-                        TextImproverActiveView(workflow: w)
-                    }
-                case .dampfAblassen:
-                    if let w = workflow as? DampfAblassenWorkflow {
-                        DampfAblassenActiveView(workflow: w)
-                    }
-                case .emojiText:
-                    if let w = workflow as? EmojiTextWorkflow {
-                        EmojiTextActiveView(workflow: w)
+                case .promptEngineer:
+                    if let w = workflow as? PromptEngineerWorkflow {
+                        PromptEngineerActiveView(workflow: w)
                     }
                 }
 
@@ -636,16 +481,6 @@ struct MenuBarView: View {
             Spacer()
         }
         .padding(.vertical, 8)
-    }
-
-    private func workflowIconColor(_ type: WorkflowType) -> Color {
-        switch type {
-        case .transcription: return .blue
-        case .localTranscription: return .green
-        case .textImprover: return .purple
-        case .dampfAblassen: return .orange
-        case .emojiText: return .cyan
-        }
     }
 }
 
@@ -674,8 +509,8 @@ struct TranscriptionActiveView: View {
                     processingView(message: "Wird transkribiert \u{2026}")
                 }
 
-            case .done(let text):
-                autoPasteView(text: text)
+            case .done:
+                doneView()
 
             case .error(let msg):
                 errorView(message: msg) {
@@ -719,83 +554,10 @@ struct TranscriptionActiveView: View {
     }
 }
 
-// MARK: - Text Improver Active View
+// MARK: - Prompt Engineer Active View
 
-struct TextImproverActiveView: View {
-    @Bindable var workflow: TextImprovementWorkflow
-
-    var body: some View {
-        VStack(spacing: 0) {
-            switch workflow.phase {
-            case .idle, .running:
-                if workflow.isRecording {
-                    recordingView(onStop: { workflow.stop() })
-                } else {
-                    VStack(spacing: 12) {
-                        Spacer().frame(height: 24)
-                        ProgressView()
-                            .scaleEffect(0.7)
-                            .controlSize(.small)
-                        if case .running(let msg) = workflow.phase {
-                            Text(msg)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer().frame(height: 24)
-                    }
-                }
-
-            case .done(let text):
-                autoPasteView(text: text)
-
-            case .error(let msg):
-                errorView(message: msg) {
-                    workflow.reset()
-                    workflow.start()
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
-    }
-
-    @ViewBuilder
-    private func recordingView(onStop: @escaping () -> Void) -> some View {
-        VStack(spacing: 16) {
-            Spacer().frame(height: 20)
-
-            WaveformView(audioLevel: workflow.audioLevel, isRecording: true)
-                .frame(height: 44)
-                .padding(.horizontal, 24)
-
-            // Monochrome stop button
-            Button(action: onStop) {
-                ZStack {
-                    Circle()
-                        .strokeBorder(.primary.opacity(0.2), lineWidth: 1.5)
-                        .frame(width: 44, height: 44)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(.primary.opacity(0.7))
-                        .frame(width: 14, height: 14)
-                }
-            }
-            .buttonStyle(.plain)
-
-            Text("Ich h\u{00F6}re zu \u{2026} Klicke zum Stoppen.")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-
-            Spacer().frame(height: 8)
-        }
-    }
-}
-
-// MARK: - Rage Mode Active View
-
-struct DampfAblassenActiveView: View {
-    @Bindable var workflow: DampfAblassenWorkflow
+struct PromptEngineerActiveView: View {
+    @Bindable var workflow: PromptEngineerWorkflow
 
     var body: some View {
         VStack(spacing: 0) {
@@ -820,8 +582,8 @@ struct DampfAblassenActiveView: View {
                     }
                 }
 
-            case .done(let text):
-                autoPasteView(text: text)
+            case .done:
+                doneView()
 
             case .error(let msg):
                 errorView(message: msg) {
@@ -843,80 +605,6 @@ struct DampfAblassenActiveView: View {
                 .frame(height: 44)
                 .padding(.horizontal, 24)
 
-            // Monochrome stop button
-            Button(action: onStop) {
-                ZStack {
-                    Circle()
-                        .strokeBorder(.primary.opacity(0.2), lineWidth: 1.5)
-                        .frame(width: 44, height: 44)
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(.primary.opacity(0.7))
-                        .frame(width: 14, height: 14)
-                }
-            }
-            .buttonStyle(.plain)
-
-            Text("Ich h\u{00F6}re zu \u{2026} Klicke zum Stoppen.")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
-
-            Spacer().frame(height: 8)
-        }
-    }
-}
-
-// MARK: - Emoji Text Active View
-
-struct EmojiTextActiveView: View {
-    @Bindable var workflow: EmojiTextWorkflow
-
-    var body: some View {
-        VStack(spacing: 0) {
-            switch workflow.phase {
-            case .idle, .running:
-                if workflow.isRecording {
-                    recordingView(onStop: { workflow.stop() })
-                } else {
-                    VStack(spacing: 12) {
-                        Spacer().frame(height: 24)
-                        ProgressView()
-                            .scaleEffect(0.7)
-                            .controlSize(.small)
-                        if case .running(let msg) = workflow.phase {
-                            Text(msg)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer().frame(height: 24)
-                    }
-                }
-
-            case .done(let text):
-                autoPasteView(text: text)
-
-            case .error(let msg):
-                errorView(message: msg) {
-                    workflow.reset()
-                    workflow.start()
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
-    }
-
-    @ViewBuilder
-    private func recordingView(onStop: @escaping () -> Void) -> some View {
-        VStack(spacing: 16) {
-            Spacer().frame(height: 20)
-
-            WaveformView(audioLevel: workflow.audioLevel, isRecording: true)
-                .frame(height: 44)
-                .padding(.horizontal, 24)
-
-            // Monochrome stop button
             Button(action: onStop) {
                 ZStack {
                     Circle()
@@ -953,7 +641,7 @@ private func processingView(message: String) -> some View {
     }
 }
 
-private func autoPasteView(text: String) -> some View {
+private func doneView() -> some View {
     VStack(spacing: 12) {
         Spacer().frame(height: 20)
 
@@ -966,15 +654,15 @@ private func autoPasteView(text: String) -> some View {
                 .foregroundStyle(.green)
         }
 
-        Text("Eingef\u{00FC}gt")
+        Text("Kopiert")
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(.primary)
 
-        Text(text)
+        Text("Der Text ist in der Zwischenablage und im Fenster ge\u{00F6}ffnet.")
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
-            .lineLimit(3)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
 
         Spacer().frame(height: 12)

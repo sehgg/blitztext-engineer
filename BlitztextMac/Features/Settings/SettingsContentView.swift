@@ -25,19 +25,8 @@ struct SettingsContentView: View {
             }
         }
         .onAppear {
-            appState.refreshAccessibilityPermission()
-            selectedTab = defaultTabSelection
+            selectedTab = appState.isConfigured ? 0 : 1
         }
-    }
-
-    private var defaultTabSelection: Int {
-        if !appState.accessibilityPermissionGranted {
-            return 1
-        }
-        if appState.isConfigured && !BlitztextInstallLocationService.shouldOfferMoveToApplications {
-            return 0
-        }
-        return 1
     }
 }
 
@@ -65,12 +54,10 @@ struct AccessSettingsView: View {
     }
 
     @State private var launchAtLoginService = LaunchAtLoginService()
-    @State private var currentInstallLocation = BlitztextInstallLocationService.currentInstallLocation
     @State private var openAIAPIKey = ""
     @State private var editingAPIKey = false
     @State private var saved = false
     @State private var saveErrorText: String?
-    @State private var installActionErrorText: String?
     @State private var showCleanupOptions = false
     @State private var deleteLocalDataOnCleanup = true
     @State private var cleanupStatusText: String?
@@ -79,40 +66,6 @@ struct AccessSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Berechtigungen")
-
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: appState.accessibilityPermissionGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(appState.accessibilityPermissionGranted ? .green : .orange)
-                        .frame(width: 18, height: 18)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(appState.accessibilityPermissionGranted ? "Direktes Einfügen ist freigegeben." : "Direktes Einfügen ist noch nicht freigegeben.")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-
-                        Text("Öffne Bedienungshilfen und aktiviere Blitztext. Falls Blitztext schon aktiv ist, einmal aus- und wieder einschalten.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Button("Bedienungshilfen öffnen") {
-                        appState.requestAccessibilityPermission()
-                    }
-                    .buttonStyle(SubtleButtonStyle())
-
-                    Button("Erneut prüfen") {
-                        appState.refreshAccessibilityPermission()
-                    }
-                    .buttonStyle(SubtleButtonStyle())
-                }
-            }
-
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     SectionLabel(text: "OpenAI API Key")
@@ -160,79 +113,6 @@ struct AccessSettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Installation")
-
-                Text(installationHeadline)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Text(installationDetail)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text(BlitztextInstallLocationService.bundleURL.path)
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-
-                if !BlitztextInstallLocationService.otherInstalledBundleURLs.isEmpty {
-                    Text("Weitere Blitztext-Kopien auf diesem Mac können doppelte Login-Items auslösen.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                HStack(spacing: 8) {
-                    if BlitztextInstallLocationService.shouldOfferMoveToApplications {
-                        Button("Nach /Applications bewegen") {
-                            moveToApplications()
-                        }
-                        .buttonStyle(SubtleButtonStyle())
-                    }
-
-                    Button("Im Finder zeigen") {
-                        revealInFinder(urls: [BlitztextInstallLocationService.bundleURL])
-                    }
-                    .buttonStyle(SubtleButtonStyle())
-
-                    if !BlitztextInstallLocationService.otherInstalledBundleURLs.isEmpty {
-                        Button("Weitere Kopien zeigen") {
-                            revealInFinder(urls: BlitztextInstallLocationService.otherInstalledBundleURLs)
-                        }
-                        .buttonStyle(SubtleButtonStyle())
-                    }
-                }
-
-                if let installActionErrorText {
-                    Text(installActionErrorText)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "Updates")
-
-                Text("Diese Preview hat keinen oeffentlichen Update-Feed. Baue neue Versionen selbst aus dem Repo.")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if !currentInstallLocation.isCanonicalInstall {
-                    Text("Hotkeys und Login-Start laufen am stabilsten, wenn Blitztext aus /Applications gestartet wird.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Updates sind in dieser Preview manuell: pull, build, starten.")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             // Launch at Login
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Beim Anmelden")
@@ -263,7 +143,7 @@ struct AccessSettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel(text: "Hinweis")
 
-                Text("Fuer direktes Einfuegen: Blitztext einmal nach /Applications legen und danach Mikrofon sowie Bedienungshilfen erlauben.")
+                Text("Blitztext wird über die Menüleiste gestartet. Nach dem Diktat erscheint der Text in einem Fenster und liegt zugleich in der Zwischenablage.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -291,7 +171,7 @@ struct AccessSettingsView: View {
                     Toggle("Zugangsdaten und Einstellungen dieses Macs löschen", isOn: $deleteLocalDataOnCleanup)
                         .toggleStyle(.switch)
 
-                    Text("Danach Blitztext beenden und die App aus /Applications löschen. Bereits verwaiste alte Login-Items können in den Systemeinstellungen einmalig manuell entfernt werden.")
+                    Text("Danach Blitztext beenden und die App löschen.")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -357,7 +237,6 @@ struct AccessSettingsView: View {
         .padding(16)
         .onAppear {
             launchAtLoginService.refresh()
-            refreshInstallState()
             load()
             if !appState.hasValue(for: .openAIAPIKey) {
                 editingAPIKey = true
@@ -374,7 +253,6 @@ struct AccessSettingsView: View {
         saveErrorText = nil
         cleanupStatusText = nil
         cleanupErrorText = nil
-        KeychainService.invalidateCache()
         let trimmedAPIKey = openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if editingAPIKey || !appState.hasValue(for: .openAIAPIKey) {
@@ -392,7 +270,6 @@ struct AccessSettingsView: View {
             }
         }
 
-        KeychainService.invalidateCache()
         if !appState.hasValue(for: .openAIAPIKey) {
             saveErrorText = "OpenAI API Key wurde nicht persistent gespeichert. Bitte App neu starten und erneut versuchen."
             return
@@ -422,50 +299,6 @@ struct AccessSettingsView: View {
         saveErrorText = nil
     }
 
-    private var installationHeadline: String {
-        switch currentInstallLocation {
-        case .applications:
-            return "Blitztext liegt am richtigen Ort."
-        case .userApplications:
-            return "Blitztext liegt noch in ~/Applications."
-        case .outsideApplications:
-            return "Blitztext liegt noch nicht in /Applications."
-        case .unknown:
-            return "Der Installationsort konnte nicht sicher erkannt werden."
-        }
-    }
-
-    private var installationDetail: String {
-        switch currentInstallLocation {
-        case .applications:
-            if BlitztextInstallLocationService.otherInstalledBundleURLs.isEmpty {
-                return "Für stabile Login-Items und Updates nur diese Kopie weiterverwenden."
-            }
-            return "Diese Kopie ist korrekt. Zusätzliche Kopien solltest du später entfernen."
-        case .userApplications:
-            return "Fuer stabile Hotkeys und Login-Items sollte Blitztext nur aus /Applications laufen."
-        case .outsideApplications:
-            return "Verschiebe Blitztext einmal nach /Applications, damit Anmeldestart und Hotkeys sauber bleiben."
-        case .unknown:
-            return "Öffne Blitztext möglichst direkt aus /Applications."
-        }
-    }
-
-    private func refreshInstallState() {
-        currentInstallLocation = BlitztextInstallLocationService.currentInstallLocation
-        installActionErrorText = nil
-    }
-
-    private func moveToApplications() {
-        installActionErrorText = nil
-
-        do {
-            try BlitztextInstallLocationService.moveToApplicationsAndRelaunch()
-        } catch {
-            installActionErrorText = error.localizedDescription
-        }
-    }
-
     private func runCleanup() {
         cleanupStatusText = nil
         cleanupErrorText = nil
@@ -474,9 +307,7 @@ struct AccessSettingsView: View {
             ? BlitztextCleanupService.cleanupUserData()
             : BlitztextCleanupService.removeLaunchAtLoginRegistration()
 
-        KeychainService.invalidateCache()
         launchAtLoginService.refresh()
-        refreshInstallState()
 
         if deleteLocalDataOnCleanup {
             openAIAPIKey = ""
@@ -485,14 +316,9 @@ struct AccessSettingsView: View {
 
         if report.failedItems.isEmpty {
             cleanupStatusText = deleteLocalDataOnCleanup
-                ? "Anmeldestart und lokale Daten wurden bereinigt. Jetzt Blitztext beenden und aus /Applications löschen."
-                : "Anmeldestart wurde deaktiviert. Jetzt Blitztext beenden und aus /Applications löschen."
+                ? "Anmeldestart und lokale Daten wurden bereinigt. Jetzt Blitztext beenden und löschen."
+                : "Anmeldestart wurde deaktiviert. Jetzt Blitztext beenden und löschen."
             showCleanupOptions = false
-
-            let urlsToReveal = report.knownInstallBundleURLs.isEmpty
-                ? [BlitztextInstallLocationService.bundleURL]
-                : report.knownInstallBundleURLs
-            revealInFinder(urls: urlsToReveal)
             return
         }
 
@@ -500,11 +326,6 @@ struct AccessSettingsView: View {
             .map { "\($0.url.lastPathComponent): \($0.errorDescription)" }
             .joined(separator: "\n")
         cleanupErrorText = "Nicht alles konnte bereinigt werden:\n\(failureSummary)"
-    }
-
-    private func revealInFinder(urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 }
 
@@ -593,155 +414,54 @@ struct CustomizeSettingsView: View {
                 }
             }
 
-            // MARK: Tastenkuerzel
+            // MARK: Prompt-Engineer
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Tastenk\u{00FC}rzel")
-
-                VStack(spacing: 6) {
-                    ForEach(WorkflowType.mainMenuCases) { type in
-                        HStack {
-                            Text(type.hotkeyLabel)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 124, alignment: .leading)
-                            Text(appState.displayName(for: type))
-                                .font(.system(size: 11.5, weight: .medium))
-                            Spacer()
+                HStack {
+                    SectionLabel(text: "Prompt-Engineer")
+                    Spacer()
+                    if appState.promptEngineerSettings.systemPrompt != PromptEngineerSettings.defaultSystemPrompt {
+                        Button("Zur\u{00FC}cksetzen") {
+                            appState.promptEngineerSettings.systemPrompt = PromptEngineerSettings.defaultSystemPrompt
                         }
+                        .font(.system(size: 10, weight: .medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.blue)
                     }
                 }
 
-                // Mode picker
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Modus")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                Text("Anweisung, wie aus dem gesprochenen Text ein Agent-Prompt werden soll.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Picker("", selection: $appState.appSettings.hotkeyMode) {
-                        ForEach(HotkeyMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-
-            // MARK: Blitztext+
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Blitztext+")
-
-                // Tone
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Schreibstil")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    Picker("", selection: $appState.textImprovementSettings.tone) {
-                        ForEach(TextImprovementSettings.TextTone.allCases) { tone in
-                            Text(tone.displayName).tag(tone)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                // System Prompt
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Eigene Anweisung")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    TextEditor(text: $appState.textImprovementSettings.systemPrompt)
-                        .font(.system(size: 11))
-                        .frame(height: 64)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
-                        .overlay(alignment: .topLeading) {
-                            if appState.textImprovementSettings.systemPrompt.isEmpty {
-                                Text("z.B. \"Schreibe pr\u{00E4}gnant und ohne F\u{00FC}llw\u{00F6}rter.\"")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.quaternary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 12)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                }
-
-                // Context
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Kontext")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    TextField("z.B. \"E-Mails im Bereich Unternehmensberatung\"", text: $appState.textImprovementSettings.context)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 11))
-                }
-            }
-
-            // MARK: Blitztext $%&!
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Blitztext $%&!")
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Eigene Anweisung")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    TextEditor(text: $appState.dampfAblassenSettings.systemPrompt)
-                        .font(.system(size: 11))
-                        .frame(height: 80)
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
-                        .overlay(alignment: .topLeading) {
-                            if appState.dampfAblassenSettings.systemPrompt.isEmpty {
-                                Text("z.B. \"Formuliere den Text sachlich und freundlich um.\"")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.quaternary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 12)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                }
-            }
-
-            // MARK: Blitztext :)
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(text: "Blitztext :)")
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Emoji-Dichte")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-
-                    Picker("", selection: $appState.emojiTextSettings.emojiDensity) {
-                        ForEach(EmojiTextSettings.EmojiDensity.allCases) { density in
-                            Text(density.displayName).tag(density)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
+                TextEditor(text: $appState.promptEngineerSettings.systemPrompt)
+                    .font(.system(size: 11))
+                    .frame(height: 120)
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5))
             }
 
             // MARK: Eigennamen
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Eigennamen")
 
+                Text("Eigennamen und Fachbegriffe, die korrekt geschrieben werden sollen.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 // Term chips
-                if !appState.textImprovementSettings.customTerms.isEmpty {
+                if !appState.transcriptionSettings.customTerms.isEmpty {
                     FlowLayout(spacing: 5) {
-                        ForEach(appState.textImprovementSettings.customTerms, id: \.self) { term in
+                        ForEach(appState.transcriptionSettings.customTerms, id: \.self) { term in
                             HStack(spacing: 3) {
                                 Text(term)
                                     .font(.system(size: 10.5))
                                 Button {
                                     withAnimation(.easeOut(duration: 0.15)) {
-                                        appState.textImprovementSettings.customTerms.removeAll { $0 == term }
+                                        appState.transcriptionSettings.customTerms.removeAll { $0 == term }
                                     }
                                 } label: {
                                     Image(systemName: "xmark")
@@ -786,9 +506,9 @@ struct CustomizeSettingsView: View {
 
     private func addTerm() {
         let trimmed = newTerm.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !appState.textImprovementSettings.customTerms.contains(trimmed) else { return }
+        guard !trimmed.isEmpty, !appState.transcriptionSettings.customTerms.contains(trimmed) else { return }
         withAnimation(.easeOut(duration: 0.15)) {
-            appState.textImprovementSettings.customTerms.append(trimmed)
+            appState.transcriptionSettings.customTerms.append(trimmed)
         }
         newTerm = ""
     }

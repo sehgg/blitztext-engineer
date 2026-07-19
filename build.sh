@@ -63,6 +63,30 @@ verify_universal_app() {
     echo "✅ Universal Binary verifiziert: $archs"
 }
 
+SIGN_IDENTITY=""
+
+# Prefer a stable signing identity so the login keychain stops re-prompting after
+# every rebuild. Order: explicit env var -> a self-signed "Blitztext Dev" cert -> ad-hoc.
+resolve_sign_identity() {
+    if [ -n "${BLITZTEXT_SIGN_IDENTITY:-}" ]; then
+        SIGN_IDENTITY="$BLITZTEXT_SIGN_IDENTITY"
+    elif security find-identity -v -p codesigning 2>/dev/null | grep -q "Blitztext Dev"; then
+        SIGN_IDENTITY="Blitztext Dev"
+    else
+        SIGN_IDENTITY="-"
+    fi
+}
+
+sign_app() {
+    local target="$1"
+    if [ "$SIGN_IDENTITY" = "-" ]; then
+        echo "🔏 Signiere ad-hoc (nicht notarisiert). Hinweis: Der Schlüsselbund fragt nach jedem Rebuild erneut."
+    else
+        echo "🔏 Signiere mit stabiler Identität: $SIGN_IDENTITY (nicht notarisiert)."
+    fi
+    codesign --force --sign "$SIGN_IDENTITY" --entitlements "$PROJECT_DIR/Resources/BlitztextMac.entitlements" "$target" 2>&1
+}
+
 ensure_xcodebuild_available() {
     if xcodebuild -version >/dev/null 2>&1; then
         return
@@ -138,8 +162,8 @@ cp -f "$PROJECT_DIR/Resources/menubar_icon@2x.png" "$RESOURCES_DIR/" 2>/dev/null
 DEST="$SCRIPT_DIR/Blitztext.app"
 rm -rf "$DEST"
 cp -R "$APP_PATH" "$DEST"
-echo "🔏 Signiere lokale Development-App ad-hoc. Dieses Artefakt ist nicht notarisiert."
-codesign --force --sign - "$DEST" 2>&1
+resolve_sign_identity
+sign_app "$DEST"
 verify_universal_app "$DEST"
 
 RUN_TARGET="$DEST"
@@ -154,8 +178,7 @@ if [ "$INSTALL_APP" = true ]; then
     fi
     rm -rf "$INSTALL_DEST"
     cp -R "$DEST" "$INSTALL_DEST"
-    echo "🔏 Signiere lokale Development-App ad-hoc. Dieses Artefakt ist nicht notarisiert."
-    codesign --force --sign - "$INSTALL_DEST" 2>&1
+    sign_app "$INSTALL_DEST"
     verify_universal_app "$INSTALL_DEST"
     RUN_TARGET="$INSTALL_DEST"
 fi
@@ -172,11 +195,11 @@ echo "Architekturen: $UNIVERSAL_ARCHS"
 echo "Kompatibel: Apple Silicon + Intel (macOS 14+)"
 echo ""
 echo "Naechste Schritte:"
-echo "1. App starten"
-echo "2. Mikrofon erlauben"
-echo "3. Fuer direktes Einfuegen zusaetzlich Bedienungshilfen erlauben"
-echo "4. In Blitztext deinen eigenen OpenAI API Key eintragen"
-echo "5. Loslegen und bei Bedarf im Code weiterbauen"
+echo "1. App starten (laeuft in der Menueleiste, kein Dock-Icon)"
+echo "2. In Blitztext deinen eigenen OpenAI API Key eintragen oder ein lokales Modell installieren"
+echo "3. Diktat ueber die Menueleiste starten, Mikrofon erlauben"
+echo "4. Text erscheint im Fenster und liegt in der Zwischenablage - ueberall mit Cmd+V einfuegen"
+echo "5. Bei Bedarf im Code weiterbauen"
 echo ""
 
 # Optional: direkt starten

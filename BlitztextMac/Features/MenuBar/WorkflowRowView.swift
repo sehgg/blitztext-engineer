@@ -38,9 +38,11 @@ struct WorkflowRowView: View {
 
                 Spacer()
 
-                // Hotkey badge
-                HotkeyBadge(label: type.hotkeyLabel, enabled: enabled)
-                    .opacity(enabled ? 1 : 0.4)
+                if enabled {
+                    Image(systemName: "mic.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -59,79 +61,5 @@ struct WorkflowRowView: View {
                 isHovered = hovering
             }
         }
-    }
-
-}
-
-// MARK: - Hotkey Badge
-
-struct HotkeyBadge: View {
-    let label: String
-    let enabled: Bool
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(label.components(separatedBy: " + "), id: \.self) { key in
-                Text(key)
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(keyTextColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(keyBackgroundColor)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(keyStrokeColor, lineWidth: 0.8)
-                    )
-                    .shadow(color: keyShadowColor, radius: 1.2, y: 0.6)
-            }
-        }
-    }
-
-    private var keyTextColor: Color {
-        guard enabled else {
-            return colorScheme == .dark
-                ? Color.white.opacity(0.34)
-                : Color.black.opacity(0.26)
-        }
-
-        return colorScheme == .dark
-            ? Color.white.opacity(0.84)
-            : Color.black.opacity(0.72)
-    }
-
-    private var keyBackgroundColor: Color {
-        guard enabled else {
-            return colorScheme == .dark
-                ? Color.white.opacity(0.05)
-                : Color.black.opacity(0.035)
-        }
-
-        return colorScheme == .dark
-            ? Color.white.opacity(0.12)
-            : Color.black.opacity(0.09)
-    }
-
-    private var keyStrokeColor: Color {
-        guard enabled else {
-            return colorScheme == .dark
-                ? Color.white.opacity(0.08)
-                : Color.black.opacity(0.06)
-        }
-
-        return colorScheme == .dark
-            ? Color.white.opacity(0.20)
-            : Color.black.opacity(0.16)
-    }
-
-    private var keyShadowColor: Color {
-        guard enabled else { return .clear }
-
-        return colorScheme == .dark
-            ? Color.black.opacity(0.10)
-            : Color.black.opacity(0.06)
     }
 }

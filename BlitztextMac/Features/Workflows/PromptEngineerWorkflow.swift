@@ -4,8 +4,8 @@ import Observation
 
 @Observable
 @MainActor
-final class TextImprovementWorkflow: Workflow {
-    let type = WorkflowType.textImprover
+final class PromptEngineerWorkflow: Workflow {
+    let type = WorkflowType.promptEngineer
     var phase: WorkflowPhase = .idle {
         didSet { onPhaseChange?(phase) }
     }
@@ -13,13 +13,24 @@ final class TextImprovementWorkflow: Workflow {
     var onPhaseChange: WorkflowPhaseChangeHandler?
 
     private let recorder = AudioRecorder()
-    private let settings: TextImprovementSettings
+    private let settings: PromptEngineerSettings
+    private let customTerms: [String]
     private let language: String
+    /// When set, a follow-up dictation is merged into this existing prompt instead
+    /// of producing a fresh structure.
+    private let existingPrompt: String?
     private var processingTask: Task<Void, Never>?
 
-    init(settings: TextImprovementSettings, language: String = "de") {
+    init(
+        settings: PromptEngineerSettings,
+        customTerms: [String] = [],
+        language: String = "de",
+        existingPrompt: String? = nil
+    ) {
         self.settings = settings
+        self.customTerms = customTerms
         self.language = language
+        self.existingPrompt = existingPrompt
     }
 
     // MARK: - Recording State
@@ -62,7 +73,7 @@ final class TextImprovementWorkflow: Workflow {
         phase = .idle
     }
 
-    // MARK: - Two-Phase Processing: Whisper -> GPT
+    // MARK: - Two-Phase Processing: Whisper -> GPT prompt engineering
 
     private func processRecording() {
         guard let url = recorder.recordingURL else {
@@ -72,7 +83,7 @@ final class TextImprovementWorkflow: Workflow {
 
         phase = .running("Wird transkribiert ...")
         let recordingDuration = recorder.lastRecordingDuration
-        let vocabularyHints = recordingDuration >= 0.9 ? settings.customTerms : []
+        let vocabularyHints = recordingDuration >= 0.9 ? customTerms : []
 
         processingTask = Task {
             defer {
@@ -94,17 +105,28 @@ final class TextImprovementWorkflow: Workflow {
 
                 if Task.isCancelled { return }
 
-                // Phase 2: GPT improvement
-                phase = .running("Text wird verbessert ...")
+                // Phase 2: Turn the transcript into a structured agent prompt, or
+                // merge it into an existing one for a follow-up dictation.
+                let engineered: String
+                if let existingPrompt,
+                   !existingPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    phase = .running("Prompt wird aktualisiert ...")
+                    engineered = try await LLMService.mergePrompt(
+                        existingPrompt: existingPrompt,
+                        newTranscript: cleanedRawText,
+                        settings: settings
+                    )
+                } else {
+                    phase = .running("Prompt wird erstellt ...")
+                    engineered = try await LLMService.engineerPrompt(
+                        transcript: cleanedRawText,
+                        settings: settings
+                    )
+                }
 
-                let improved = try await LLMService.improve(
-                    text: cleanedRawText,
-                    settings: settings
-                )
-
-                let cleanedImproved = TranscriptionQualityService.cleanedTranscript(improved)
-                phase = .done(cleanedImproved)
-                onOutput?(cleanedImproved)
+                let cleanedEngineered = TranscriptionQualityService.cleanedTranscript(engineered)
+                phase = .done(cleanedEngineered)
+                onOutput?(cleanedEngineered)
             } catch {
                 phase = .error(error.localizedDescription)
             }

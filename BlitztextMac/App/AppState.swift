@@ -9,10 +9,17 @@ enum PopoverPage: Equatable {
     case workflow
 }
 
+/// State of an optional follow-up dictation started from the result window.
+enum FollowUpState: Equatable {
+    case inactive
+    case recording
+    case processing
+    case error(String)
+}
+
 @Observable
 @MainActor
 final class AppState {
-    private static let pasteRetryInitialAttempts = 22
     private static let concealedPasteboardType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
 
     var activeWorkflow: (any Workflow)?
@@ -24,14 +31,25 @@ final class AppState {
             onMenuBarStatusChange?(menuBarStatus)
         }
     }
-    var accessibilityPermissionGranted = false
     var localModelDownloadProgress: Double?
     var localModelDownloadStatusText: String?
     var localModelDownloadErrorText: String?
+
+    /// Text currently shown in the result window. Editable by the user; the first
+    /// version is copied to the clipboard automatically.
+    var resultText: String = ""
+
+    /// Which workflow produced the current result. Drives how a follow-up dictation
+    /// is combined with the existing text.
+    var lastResultType: WorkflowType?
+    /// State of a follow-up dictation triggered from the result window.
+    var followUpState: FollowUpState = .inactive
+    private var isFollowUp = false
+
     var onMenuBarStatusChange: ((MenuBarStatus) -> Void)?
-    private var activeLaunchSource: WorkflowLaunchSource = .manual
-    private var activePasteTarget: PasteTarget?
-    private var lastPopoverPasteTarget: PasteTarget?
+    /// Called when a workflow produced text that should be surfaced in the result window.
+    var onShowResult: ((String) -> Void)?
+
     private var menuBarStatusResetTask: Task<Void, Never>?
     private var workflowCleanupTask: Task<Void, Never>?
 
@@ -45,18 +63,9 @@ final class AppState {
     var transcriptionSettings: TranscriptionSettings {
         didSet { saveSettings() }
     }
-    var textImprovementSettings: TextImprovementSettings {
+    var promptEngineerSettings: PromptEngineerSettings {
         didSet { saveSettings() }
     }
-    var dampfAblassenSettings: DampfAblassenSettings {
-        didSet { saveSettings() }
-    }
-    var emojiTextSettings: EmojiTextSettings {
-        didSet { saveSettings() }
-    }
-
-    // Hotkeys
-    let hotkeyService = HotkeyService()
 
     // Computed
     var isConfigured: Bool {
@@ -73,30 +82,15 @@ final class AppState {
     init() {
         self.appSettings = Self.loadAppSettings()
         self.transcriptionSettings = Self.loadTranscriptionSettings()
-        self.textImprovementSettings = Self.loadTextImprovementSettings()
-        self.dampfAblassenSettings = Self.loadDampfAblassenSettings()
-        self.emojiTextSettings = Self.loadEmojiTextSettings()
-        refreshAccessibilityPermission()
+        self.promptEngineerSettings = Self.loadPromptEngineerSettings()
         autoSelectFastLocalModelIfNeeded()
         prewarmLocalTranscriptionIfNeeded()
     }
 
-    // MARK: - Custom Display Names
+    // MARK: - Display Names
 
     func displayName(for type: WorkflowType) -> String {
-        switch type {
-        case .textImprover:
-            let name = textImprovementSettings.customName.trimmingCharacters(in: .whitespaces)
-            return name.isEmpty ? type.displayName : name
-        case .dampfAblassen:
-            let name = dampfAblassenSettings.customName.trimmingCharacters(in: .whitespaces)
-            return name.isEmpty ? type.displayName : name
-        case .emojiText:
-            let name = emojiTextSettings.customName.trimmingCharacters(in: .whitespaces)
-            return name.isEmpty ? type.displayName : name
-        default:
-            return type.displayName
-        }
+        type.displayName
     }
 
     func workflowSubtitle(for type: WorkflowType) -> String {
@@ -109,9 +103,7 @@ final class AppState {
                     : "Lokales WhisperKit-Modell fehlt."
             }
             return "Online: Whisper über OpenAI."
-        case .localTranscription:
-            return "Nur lokal. Kein Server."
-        case .textImprover, .dampfAblassen, .emojiText:
+        case .promptEngineer:
             if appSettings.secureLocalModeEnabled {
                 return "Im lokalen Modus pausiert."
             }
@@ -147,24 +139,22 @@ final class AppState {
 
     // MARK: - Workflow Management
 
-    func startWorkflow(_ type: WorkflowType, source: WorkflowLaunchSource = .manual) {
+    func startWorkflow(_ type: WorkflowType) {
         guard isWorkflowAvailable(type) else {
-            if source == .manual {
-                page = .settings
-            }
+            page = .settings
             return
         }
 
         activeWorkflow?.stop()
         menuBarStatusResetTask?.cancel()
         workflowCleanupTask?.cancel()
-        activeLaunchSource = source
-        activePasteTarget = capturePasteTarget(for: source)
+        isFollowUp = false
+        followUpState = .inactive
 
         switch type {
         case .transcription:
             let workflow = TranscriptionWorkflow(
-                customTerms: textImprovementSettings.customTerms,
+                customTerms: transcriptionSettings.customTerms,
                 language: transcriptionSettings.language,
                 backend: appSettings.secureLocalModeEnabled ? .local : .remote,
                 localModelName: selectedLocalModelName
@@ -173,41 +163,10 @@ final class AppState {
             activeWorkflow = workflow
             workflow.start()
 
-        case .localTranscription:
-            let workflow = TranscriptionWorkflow(
-                type: .localTranscription,
-                customTerms: textImprovementSettings.customTerms,
-                language: transcriptionSettings.language,
-                backend: .local,
-                localModelName: selectedLocalModelName
-            )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
-
-        case .textImprover:
-            let workflow = TextImprovementWorkflow(
-                settings: textImprovementSettings,
-                language: transcriptionSettings.language
-            )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
-
-        case .dampfAblassen:
-            let workflow = DampfAblassenWorkflow(
-                settings: dampfAblassenSettings,
-                customTerms: textImprovementSettings.customTerms,
-                language: transcriptionSettings.language
-            )
-            configureWorkflowHandlers(workflow)
-            activeWorkflow = workflow
-            workflow.start()
-
-        case .emojiText:
-            let workflow = EmojiTextWorkflow(
-                settings: emojiTextSettings,
-                customTerms: textImprovementSettings.customTerms,
+        case .promptEngineer:
+            let workflow = PromptEngineerWorkflow(
+                settings: promptEngineerSettings,
+                customTerms: transcriptionSettings.customTerms,
                 language: transcriptionSettings.language
             )
             configureWorkflowHandlers(workflow)
@@ -215,18 +174,74 @@ final class AppState {
             workflow.start()
         }
 
-        page = source.presentsWorkflowPage ? .workflow : .main
+        page = .workflow
+    }
+
+    // MARK: - Follow-up Dictation (from the result window)
+
+    /// Whether a follow-up dictation can currently be started for the last result.
+    var canRecordFollowUp: Bool {
+        guard let lastResultType else { return false }
+        return isWorkflowAvailable(lastResultType)
+    }
+
+    /// Starts another dictation that extends the current result. In transcription
+    /// mode the new text is appended; in prompt-engineer mode it is merged into the
+    /// existing (possibly edited) prompt.
+    func startFollowUp() {
+        guard let type = lastResultType, isWorkflowAvailable(type) else { return }
+
+        activeWorkflow?.stop()
+        menuBarStatusResetTask?.cancel()
+        workflowCleanupTask?.cancel()
+        isFollowUp = true
+        followUpState = .recording
+
+        switch type {
+        case .transcription:
+            let workflow = TranscriptionWorkflow(
+                customTerms: transcriptionSettings.customTerms,
+                language: transcriptionSettings.language,
+                backend: appSettings.secureLocalModeEnabled ? .local : .remote,
+                localModelName: selectedLocalModelName
+            )
+            configureWorkflowHandlers(workflow)
+            activeWorkflow = workflow
+            workflow.start()
+
+        case .promptEngineer:
+            let workflow = PromptEngineerWorkflow(
+                settings: promptEngineerSettings,
+                customTerms: transcriptionSettings.customTerms,
+                language: transcriptionSettings.language,
+                existingPrompt: resultText
+            )
+            configureWorkflowHandlers(workflow)
+            activeWorkflow = workflow
+            workflow.start()
+        }
+    }
+
+    func stopFollowUp() {
+        activeWorkflow?.stop()
+    }
+
+    private func appendedText(_ existing: String, _ addition: String) -> String {
+        let trimmedExisting = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedAddition = addition.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedExisting.isEmpty else { return trimmedAddition }
+        guard !trimmedAddition.isEmpty else { return trimmedExisting }
+        return trimmedExisting + " " + trimmedAddition
     }
 
     func isWorkflowAvailable(_ type: WorkflowType) -> Bool {
         switch type {
-        case .localTranscription:
-            return selectedLocalModelIsInstalled
         case .transcription:
             return appSettings.secureLocalModeEnabled
                 ? selectedLocalModelIsInstalled
                 : KeychainService.isConfigured
-        case .textImprover, .dampfAblassen, .emojiText:
+        case .promptEngineer:
+            // Needs the OpenAI LLM step, so it is unavailable in secure local mode.
             return !appSettings.secureLocalModeEnabled && KeychainService.isConfigured
         }
     }
@@ -238,8 +253,6 @@ final class AppState {
     func resetCurrentWorkflow() {
         activeWorkflow?.reset()
         activeWorkflow = nil
-        activePasteTarget = nil
-        activeLaunchSource = .manual
         menuBarStatusResetTask?.cancel()
         workflowCleanupTask?.cancel()
         menuBarStatus = .idle
@@ -289,32 +302,10 @@ final class AppState {
         }
     }
 
+    // MARK: - Clipboard
+
     func copyToClipboard(_ text: String) {
         writeSensitiveTextToPasteboard(text)
-    }
-
-    // MARK: - Auto-Paste
-
-    /// Copies the text, restores focus when needed, then simulates Cmd+V.
-    /// The text intentionally remains on the clipboard as a fallback if paste is blocked.
-    private func pasteAtCursor(_ text: String, target: PasteTarget? = nil) {
-        writeSensitiveTextToPasteboard(text)
-
-        if isPopoverShown {
-            NotificationCenter.default.post(name: .dismissPopover, object: nil)
-        }
-
-        let trusted = AccessibilityPermissionService.isTrusted(promptIfNeeded: true)
-        accessibilityPermissionGranted = trusted
-        guard trusted else {
-            menuBarStatus = .error(activeWorkflow?.type)
-            return
-        }
-
-        attemptPasteTrusted(
-            target: target,
-            attemptsRemaining: Self.pasteRetryInitialAttempts
-        )
     }
 
     private func writeSensitiveTextToPasteboard(_ text: String) {
@@ -326,16 +317,15 @@ final class AppState {
         pasteboard.setString("", forType: Self.concealedPasteboardType)
     }
 
+    // MARK: - Popover Presentation
+
     func prepareForPopoverPresentation() {
-        lastPopoverPasteTarget = captureCurrentFrontmostApp()
         if let activeWorkflow, activeWorkflow.phase.isActive {
             page = .workflow
         } else if shouldShowOnboarding {
             page = .onboarding
             markOnboardingSeen()
-        } else if page == .workflow {
-            page = .main
-        } else if page == .onboarding {
+        } else if page == .workflow || page == .onboarding {
             page = .main
         }
     }
@@ -373,9 +363,7 @@ final class AppState {
         let container = SettingsContainer(
             app: appSettings,
             transcription: transcriptionSettings,
-            textImprovement: textImprovementSettings,
-            dampfAblassen: dampfAblassenSettings,
-            emojiText: emojiTextSettings
+            promptEngineer: promptEngineerSettings
         )
         if let data = try? JSONEncoder().encode(container) {
             try? data.write(to: Self.settingsURL)
@@ -390,37 +378,13 @@ final class AppState {
         loadContainer()?.transcription ?? TranscriptionSettings()
     }
 
-    private static func loadTextImprovementSettings() -> TextImprovementSettings {
-        loadContainer()?.textImprovement ?? TextImprovementSettings()
-    }
-
-    private static func loadDampfAblassenSettings() -> DampfAblassenSettings {
-        loadContainer()?.dampfAblassen ?? DampfAblassenSettings()
-    }
-
-    private static func loadEmojiTextSettings() -> EmojiTextSettings {
-        loadContainer()?.emojiText ?? EmojiTextSettings()
+    private static func loadPromptEngineerSettings() -> PromptEngineerSettings {
+        loadContainer()?.promptEngineer ?? PromptEngineerSettings()
     }
 
     private static func loadContainer() -> SettingsContainer? {
         guard let data = try? Data(contentsOf: settingsURL) else { return nil }
         return try? JSONDecoder().decode(SettingsContainer.self, from: data)
-    }
-
-    func refreshAccessibilityPermission() {
-        accessibilityPermissionGranted = AccessibilityPermissionService.currentStatus()
-    }
-
-    func requestAccessibilityPermission() {
-        accessibilityPermissionGranted = AccessibilityPermissionService.requestPermissionPrompt()
-        AccessibilityPermissionService.openSystemSettings()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.refreshAccessibilityPermission()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            self?.refreshAccessibilityPermission()
-        }
     }
 
     private func autoSelectFastLocalModelIfNeeded() {
@@ -447,12 +411,34 @@ final class AppState {
         }
     }
 
+    // MARK: - Workflow Output
+
     private func handleWorkflowOutput(_ text: String) {
-        pasteAtCursor(text, target: activePasteTarget)
-        if activeLaunchSource == .hotkeyBackground {
-            page = .main
+        let type = activeWorkflow?.type
+
+        if isFollowUp {
+            // Transcription follow-ups append; prompt-engineer follow-ups already
+            // return the fully merged prompt.
+            if type == .transcription {
+                resultText = appendedText(resultText, text)
+            } else {
+                resultText = text
+            }
+            isFollowUp = false
+            followUpState = .inactive
+        } else {
+            resultText = text
+            lastResultType = type
         }
-        scheduleWorkflowCleanup(after: 1.05)
+
+        copyToClipboard(resultText)
+        onShowResult?(resultText)
+
+        if isPopoverShown {
+            NotificationCenter.default.post(name: .dismissPopover, object: nil)
+        }
+        page = .main
+        scheduleWorkflowCleanup(after: 0.6)
     }
 
     private func configureWorkflowHandlers<T: Workflow>(_ workflow: T) {
@@ -467,6 +453,20 @@ final class AppState {
 
     private func handleWorkflowPhaseChange(_ phase: WorkflowPhase, workflow: any Workflow) {
         menuBarStatusResetTask?.cancel()
+
+        if isFollowUp {
+            switch phase {
+            case .idle:
+                followUpState = .inactive
+            case .running:
+                followUpState = workflow.isRecording ? .recording : .processing
+            case .done:
+                followUpState = .inactive
+            case .error(let message):
+                followUpState = .error(message)
+                isFollowUp = false
+            }
+        }
 
         switch phase {
         case .idle:
@@ -484,11 +484,6 @@ final class AppState {
 
         case .error:
             menuBarStatus = .error(workflow.type)
-            if activeLaunchSource == .hotkeyBackground {
-                activeWorkflow = nil
-                activePasteTarget = nil
-                page = .main
-            }
             scheduleMenuBarStatusReset(after: 1.6)
         }
     }
@@ -506,8 +501,6 @@ final class AppState {
 
             activeWorkflow.reset()
             self.activeWorkflow = nil
-            self.activePasteTarget = nil
-            self.activeLaunchSource = .manual
             if !self.isPopoverShown {
                 self.page = .main
             }
@@ -524,95 +517,35 @@ final class AppState {
             }
         }
     }
-
-    private func capturePasteTarget(for source: WorkflowLaunchSource) -> PasteTarget? {
-        switch source {
-        case .manual:
-            return lastPopoverPasteTarget
-        case .hotkeyBackground:
-            return captureCurrentFrontmostApp()
-        }
-    }
-
-    private func attemptPasteTrusted(
-        target: PasteTarget?,
-        attemptsRemaining: Int
-    ) {
-        let frontmostPid = NSWorkspace.shared.frontmostApplication?.processIdentifier
-
-        if let target {
-            if frontmostPid == target.processIdentifier {
-                performPaste()
-                return
-            }
-
-            target.application.activate(options: [])
-        } else {
-            return
-        }
-
-        guard attemptsRemaining > 0 else {
-            return
-        }
-
-        let delay: TimeInterval
-        switch attemptsRemaining {
-        case 16...:
-            delay = 0.015
-        case 8...15:
-            delay = 0.025
-        default:
-            delay = 0.04
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.attemptPasteTrusted(
-                target: target,
-                attemptsRemaining: attemptsRemaining - 1
-            )
-        }
-    }
-
-    private func performPaste() {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
-        keyDown?.flags = .maskCommand
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-        keyUp?.flags = .maskCommand
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
-    }
-
-    private func captureCurrentFrontmostApp() -> PasteTarget? {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
-
-        let ownPid = NSRunningApplication.current.processIdentifier
-        guard app.processIdentifier != ownPid else { return nil }
-
-        return PasteTarget(
-            bundleIdentifier: app.bundleIdentifier,
-            processIdentifier: app.processIdentifier,
-            application: app
-        )
-    }
 }
 
 private struct SettingsContainer: Codable {
     var app: AppSettings?
     var transcription: TranscriptionSettings
-    var textImprovement: TextImprovementSettings
-    var dampfAblassen: DampfAblassenSettings?
-    var emojiText: EmojiTextSettings?
+    var promptEngineer: PromptEngineerSettings
+
+    init(app: AppSettings?, transcription: TranscriptionSettings, promptEngineer: PromptEngineerSettings) {
+        self.app = app
+        self.transcription = transcription
+        self.promptEngineer = promptEngineer
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case app
+        case transcription
+        case promptEngineer
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        app = try container.decodeIfPresent(AppSettings.self, forKey: .app)
+        transcription = try container.decodeIfPresent(TranscriptionSettings.self, forKey: .transcription) ?? TranscriptionSettings()
+        promptEngineer = try container.decodeIfPresent(PromptEngineerSettings.self, forKey: .promptEngineer) ?? PromptEngineerSettings()
+    }
 }
 
 // MARK: - Notification for Popover Dismissal
 
 extension Notification.Name {
     static let dismissPopover = Notification.Name("dismissPopover")
-}
-
-private struct PasteTarget {
-    let bundleIdentifier: String?
-    let processIdentifier: pid_t
-    let application: NSRunningApplication
 }

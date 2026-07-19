@@ -20,11 +20,6 @@ enum LLMError: LocalizedError {
     }
 }
 
-enum RewriteModel: String {
-    case fastEdit = "gpt-4o-mini"
-    case rageMode = "gpt-4o"
-}
-
 private struct OpenAIChatRequest: Encodable {
     struct Message: Encodable {
         let role: String
@@ -57,6 +52,10 @@ private struct OpenAIErrorResponse: Decodable {
 }
 
 enum LLMService {
+    /// Model used for prompt engineering. gpt-4o gives noticeably better structure
+    /// than the mini variant for this rewrite; change here to trade cost for speed.
+    private static let promptEngineerModel = "gpt-4o"
+
     private static let chatCompletionsURL = URL(string: "https://api.openai.com/v1/chat/completions")!
 
     private static let session: URLSession = {
@@ -68,41 +67,38 @@ enum LLMService {
         return URLSession(configuration: configuration)
     }()
 
-    static func improve(
-        text: String,
-        settings: TextImprovementSettings,
-        model: RewriteModel = .fastEdit
+    private static let mergeDirective = """
+    Du erhältst zusätzlich einen bereits erstellten Prompt und neue, gesprochene Ergänzungen. Arbeite die neuen Informationen in die bestehende Struktur des vorhandenen Prompts ein: behalte vorhandene Gliederung und Inhalte bei und ergänze oder passe sie nur dort an, wo die neuen Informationen es erfordern. Erfinde nichts hinzu, was weder im vorhandenen Prompt noch in den Ergänzungen steht. Gib NUR den vollständigen, aktualisierten Prompt zurück.
+    """
+
+    static func engineerPrompt(
+        transcript: String,
+        settings: PromptEngineerSettings
     ) async throws -> String {
         try await complete(
-            text: text,
-            systemPrompt: buildSystemPrompt(settings: settings),
-            model: model,
+            text: transcript,
+            systemPrompt: settings.systemPrompt,
+            model: promptEngineerModel,
             temperature: 0.3
         )
     }
 
-    static func dampfAblassen(
-        text: String,
-        systemPrompt: String,
-        model: RewriteModel = .rageMode
+    static func mergePrompt(
+        existingPrompt: String,
+        newTranscript: String,
+        settings: PromptEngineerSettings
     ) async throws -> String {
-        try await complete(
-            text: text,
-            systemPrompt: systemPrompt,
-            model: model,
-            temperature: 0.4
-        )
-    }
+        let user = """
+        BISHERIGER PROMPT:
+        \(existingPrompt)
 
-    static func addEmojis(
-        text: String,
-        settings: EmojiTextSettings,
-        model: RewriteModel = .fastEdit
-    ) async throws -> String {
-        try await complete(
-            text: text,
-            systemPrompt: buildEmojiSystemPrompt(density: settings.emojiDensity),
-            model: model,
+        NEUE ERGÄNZUNGEN (gesprochen):
+        \(newTranscript)
+        """
+        return try await complete(
+            text: user,
+            systemPrompt: settings.systemPrompt + "\n\n" + mergeDirective,
+            model: promptEngineerModel,
             temperature: 0.3
         )
     }
@@ -110,7 +106,7 @@ enum LLMService {
     private static func complete(
         text: String,
         systemPrompt: String,
-        model: RewriteModel,
+        model: String,
         temperature: Double
     ) async throws -> String {
         guard let apiKey = KeychainService.load(key: .openAIAPIKey) else {
@@ -118,7 +114,7 @@ enum LLMService {
         }
 
         let payload = OpenAIChatRequest(
-            model: model.rawValue,
+            model: model,
             messages: [
                 .init(role: "system", content: systemPrompt),
                 .init(role: "user", content: text),
@@ -154,56 +150,5 @@ enum LLMService {
 
     private static func openAIErrorMessage(from data: Data) -> String? {
         (try? JSONDecoder().decode(OpenAIErrorResponse.self, from: data))?.error?.message
-    }
-
-    private static func buildEmojiSystemPrompt(density: EmojiTextSettings.EmojiDensity) -> String {
-        let densityInstruction: String
-        switch density {
-        case .wenig:
-            densityInstruction = "Setze nur vereinzelt Emojis ein, maximal 1-2 pro Absatz."
-        case .mittel:
-            densityInstruction = "Setze regelmaessig passende Emojis ein, etwa alle 1-2 Saetze."
-        case .viel:
-            densityInstruction = "Setze grosszuegig Emojis ein, gerne mehrere pro Satz."
-        }
-
-        return "Du erhaeltst ein gesprochenes Transkript. Gib den Text moeglichst originalgetreu zurueck, aber fuege passende Emojis ein. \(densityInstruction) Korrigiere offensichtliche Sprach- und Grammatikfehler. Behalte den Stil und die Bedeutung bei. Gib NUR den Text mit Emojis zurueck, keine Erklaerungen."
-    }
-
-    private static func buildSystemPrompt(settings: TextImprovementSettings) -> String {
-        if !settings.systemPrompt.isEmpty {
-            var prompt = settings.systemPrompt
-            if !settings.customTerms.isEmpty {
-                prompt += "\n\nWichtig: Diese Eigennamen und Fachbegriffe muessen exakt so geschrieben werden: \(settings.customTerms.joined(separator: ", "))"
-            }
-            return prompt
-        }
-
-        var prompt = """
-        Du bist ein Lektor und Schreibassistent. Verbessere den folgenden Text:
-        - Korrigiere Rechtschreibung und Grammatik
-        - Verbessere die Formulierung und den Lesefluss
-        - Behalte die urspruengliche Bedeutung bei
-        - Gib NUR den verbesserten Text zurueck, keine Erklaerungen
-        """
-
-        switch settings.tone {
-        case .formal:
-            prompt += "\n- Verwende einen formellen, professionellen Ton"
-        case .neutral:
-            prompt += "\n- Verwende einen neutralen, klaren Ton"
-        case .casual:
-            prompt += "\n- Verwende einen lockeren, natuerlichen Ton"
-        }
-
-        if !settings.customTerms.isEmpty {
-            prompt += "\n\nWichtig: Diese Eigennamen und Fachbegriffe muessen exakt so geschrieben werden: \(settings.customTerms.joined(separator: ", "))"
-        }
-
-        if !settings.context.isEmpty {
-            prompt += "\n\nKontext: \(settings.context)"
-        }
-
-        return prompt
     }
 }

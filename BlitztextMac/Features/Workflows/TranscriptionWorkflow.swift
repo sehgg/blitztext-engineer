@@ -12,7 +12,7 @@ private func elapsedMilliseconds(since start: Date, until end: Date = Date()) ->
 @Observable
 @MainActor
 final class TranscriptionWorkflow: Workflow {
-    let type: WorkflowType
+    let type = WorkflowType.transcription
     var phase: WorkflowPhase = .idle {
         didSet { onPhaseChange?(phase) }
     }
@@ -27,13 +27,11 @@ final class TranscriptionWorkflow: Workflow {
     private var transcriptionTask: Task<Void, Never>?
 
     init(
-        type: WorkflowType = .transcription,
         customTerms: [String] = [],
         language: String = "de",
         backend: TranscriptionBackend = .remote,
         localModelName: String = LocalTranscriptionService.recommendedFastModelName
     ) {
-        self.type = type
         self.customTerms = customTerms
         self.language = language
         self.backend = backend

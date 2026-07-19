@@ -179,31 +179,11 @@ private enum MenuBarStatusIconRenderer {
 
         switch phase {
         case .recording:
-            let values: [CGFloat]
-            switch type {
-            case .transcription, .localTranscription:
-                values = [0.74, 1.0, 0.82, 0.92]
-            case .textImprover:
-                values = [0.66, 0.84, 1.0, 0.8]
-            case .dampfAblassen:
-                values = [1.0, 0.76, 0.94, 0.68]
-            case .emojiText:
-                values = [0.8, 0.92, 0.7, 1.0]
-            }
+            let values: [CGFloat] = [0.74, 1.0, 0.82, 0.92]
             badgeOpacity = values[frame % values.count]
             haloOpacity = 0.14 + (CGFloat(frame % 4) * 0.04)
         case .processing:
-            let values: [CGFloat]
-            switch type {
-            case .transcription, .localTranscription:
-                values = [0.58, 0.72, 0.9, 0.72]
-            case .textImprover:
-                values = [0.48, 0.68, 0.92, 0.84]
-            case .dampfAblassen:
-                values = [0.84, 0.62, 0.9, 0.56]
-            case .emojiText:
-                values = [0.54, 0.76, 0.88, 0.68]
-            }
+            let values: [CGFloat] = [0.58, 0.72, 0.9, 0.72]
             badgeOpacity = values[frame % values.count]
             haloOpacity = 0.12 + (CGFloat((frame + 2) % 4) * 0.03)
         }
@@ -283,91 +263,31 @@ private enum MenuBarStatusIconRenderer {
     }
 
     private static func recordingAlphaValues(for type: WorkflowType, frame: Int) -> [CGFloat] {
-        switch type {
-        case .transcription, .localTranscription:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.42, 0.28, 0.18],
-                [0.82, 1.0, 0.4, 0.24],
-                [0.58, 0.86, 1.0, 0.36],
-                [0.4, 0.62, 0.88, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        case .textImprover:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.88, 0.52, 0.3],
-                [0.86, 1.0, 0.84, 0.44],
-                [0.64, 0.9, 1.0, 0.68],
-                [0.48, 0.68, 0.9, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        case .dampfAblassen:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.44, 0.78, 1.0],
-                [0.86, 0.34, 0.96, 0.9],
-                [0.72, 0.3, 1.0, 0.78],
-                [0.94, 0.4, 0.74, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        case .emojiText:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.7, 0.46, 0.28],
-                [0.78, 1.0, 0.72, 0.42],
-                [0.52, 0.82, 1.0, 0.66],
-                [0.36, 0.58, 0.84, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        }
+        let patterns: [[CGFloat]] = [
+            [1.0, 0.42, 0.28, 0.18],
+            [0.82, 1.0, 0.4, 0.24],
+            [0.58, 0.86, 1.0, 0.36],
+            [0.4, 0.62, 0.88, 1.0],
+        ]
+        return patterns[frame % patterns.count]
     }
 
     private static func processingAlphaValues(for type: WorkflowType, frame: Int) -> [CGFloat] {
-        switch type {
-        case .transcription, .localTranscription:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.84, 0.68, 0.52],
-                [0.92, 0.8, 0.64, 0.5],
-                [0.84, 0.74, 0.6, 0.48],
-                [0.92, 0.8, 0.64, 0.5],
-            ]
-            return patterns[frame % patterns.count]
-        case .textImprover:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.76, 0.52, 0.34],
-                [0.86, 1.0, 0.74, 0.48],
-                [0.7, 0.88, 1.0, 0.72],
-                [0.56, 0.74, 0.9, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        case .dampfAblassen:
-            let patterns: [[CGFloat]] = [
-                [0.9, 0.5, 0.72, 1.0],
-                [0.78, 0.44, 0.9, 1.0],
-                [0.66, 0.38, 1.0, 0.88],
-                [0.84, 0.48, 0.78, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        case .emojiText:
-            let patterns: [[CGFloat]] = [
-                [1.0, 0.8, 0.58, 0.4],
-                [0.88, 1.0, 0.78, 0.54],
-                [0.74, 0.9, 1.0, 0.7],
-                [0.6, 0.76, 0.92, 1.0],
-            ]
-            return patterns[frame % patterns.count]
-        }
+        let patterns: [[CGFloat]] = [
+            [1.0, 0.84, 0.68, 0.52],
+            [0.92, 0.8, 0.64, 0.5],
+            [0.84, 0.74, 0.6, 0.48],
+            [0.92, 0.8, 0.64, 0.5],
+        ]
+        return patterns[frame % patterns.count]
     }
 
     private static func badgeSymbol(for type: WorkflowType) -> String {
         switch type {
         case .transcription:
             return "mic.fill"
-        case .localTranscription:
-            return "lock.shield.fill"
-        case .textImprover:
-            return "text.alignleft"
-        case .dampfAblassen:
-            return "flame.fill"
-        case .emojiText:
-            return "face.smiling"
+        case .promptEngineer:
+            return "wand.and.stars"
         }
     }
 

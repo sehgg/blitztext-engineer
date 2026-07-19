@@ -15,6 +15,7 @@ struct BlitztextMacApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    private var resultWindow: NSWindow?
     private let menuBarStatusController = MenuBarStatusController()
     let appState = AppState()
 
@@ -35,16 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         NSApp.setActivationPolicy(.accessory)
 
-        // Hotkey events
-        appState.hotkeyService.onHotkeyEvent = { [weak self] event in
-            self?.handleHotkeyEvent(event)
-        }
         appState.onMenuBarStatusChange = { [weak self] status in
             self?.menuBarStatusController.update(to: status)
         }
-        appState.hotkeyService.start()
+        appState.onShowResult = { [weak self] _ in
+            self?.showResultWindow()
+        }
 
-        // Listen for popover dismiss requests (from auto-paste)
+        // Listen for popover dismiss requests (from result presentation)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleDismissPopover),
@@ -62,58 +61,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
     }
 
-    private func handleHotkeyEvent(_ event: HotkeyEvent) {
-        switch event {
-        case .down(let type):
-            handleHotkeyDown(type)
-        case .up(let type):
-            handleHotkeyUp(type)
-        case .cancel:
-            handleHotkeyCancel()
+    // MARK: - Result Window
+
+    private func showResultWindow() {
+        if resultWindow == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 420, height: 320),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "Blitztext"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: ResultView(appState: appState))
+            window.center()
+            resultWindow = window
         }
-    }
 
-    private func handleHotkeyDown(_ type: WorkflowType) {
-        guard appState.isConfigured else { return }
-
-        let mode = appState.appSettings.hotkeyMode
-
-        switch mode {
-        case .hold:
-            // Hold mode: start recording on key down
-            appState.startWorkflow(type, source: .hotkeyBackground)
-
-        case .toggle:
-            // Toggle mode: if already recording same workflow, stop it
-            if let active = appState.activeWorkflow,
-               active.type == type,
-               active.phase.isActive {
-                active.stop()
-            } else {
-                appState.prepareForPopoverPresentation()
-                appState.startWorkflow(type, source: .manual)
-                showPopover()
-            }
-        }
-    }
-
-    private func handleHotkeyUp(_ type: WorkflowType) {
-        let mode = appState.appSettings.hotkeyMode
-
-        guard mode == .hold else { return }
-
-        // Hold mode: stop recording on key release
-        if let active = appState.activeWorkflow,
-           active.type == type {
-            // Only stop if currently recording (running phase)
-            if case .running = active.phase {
-                active.stop()
-            }
-        }
-    }
-
-    private func handleHotkeyCancel() {
-        appState.activeWorkflow?.stop()
+        resultWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     @objc private func togglePopover() {

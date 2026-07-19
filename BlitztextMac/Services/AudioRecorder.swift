@@ -18,10 +18,35 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate {
             .appendingPathComponent("blitztext-\(UUID().uuidString).m4a")
     }
 
+    private static let micDeniedMessage = "Kein Mikrofon-Zugriff. Bitte in den Systemeinstellungen unter Datenschutz & Sicherheit → Mikrofon für Blitztext erlauben."
+
     func startRecording() {
         errorMessage = nil
         lastRecordingDuration = 0
         recordingURL = nil
+
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            beginRecording()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if granted {
+                        self.beginRecording()
+                    } else {
+                        self.errorMessage = Self.micDeniedMessage
+                    }
+                }
+            }
+        case .denied, .restricted:
+            errorMessage = Self.micDeniedMessage
+        @unknown default:
+            beginRecording()
+        }
+    }
+
+    private func beginRecording() {
         if let currentFileURL {
             try? FileManager.default.removeItem(at: currentFileURL)
         }
